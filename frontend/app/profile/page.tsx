@@ -1,13 +1,13 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { Navbar } from '@/components/navbar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
-import { User, Upload, Trash2, FileText, Sparkles } from 'lucide-react'
+import { User, Upload, Trash2, FileText, Sparkles, CheckCircle, XCircle, BookOpen, Target, TrendingUp } from 'lucide-react'
 import { formatDate } from '@/lib/utils'
 
 interface Resume {
@@ -15,6 +15,14 @@ interface Resume {
   fileName: string
   fileSize: number
   uploadedAt: string
+}
+
+interface AnalysisResult {
+  resumeId: number
+  score: number
+  strengths: string[]
+  improvements: string[]
+  courses: string[]
 }
 
 export default function ProfilePage() {
@@ -25,13 +33,11 @@ export default function ProfilePage() {
   const [resumes, setResumes] = useState<Resume[]>([])
   const [uploading, setUploading] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
-  const [analysis, setAnalysis] = useState<{
-    resumeId: number
-    score: number
-    strengths: string[]
-    improvements: string[]
-    courses: string[]
-  } | null>(null)
+  const [analysis, setAnalysis] = useState<AnalysisResult | null>(null)
+  
+  // Refs for file inputs
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const resumeInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (user) {
@@ -86,6 +92,10 @@ export default function ProfilePage() {
       toast.error(error.response?.data?.detail || 'Failed to upload image')
     } finally {
       setUploading(false)
+      // Reset input
+      if (imageInputRef.current) {
+        imageInputRef.current.value = ''
+      }
     }
   }
 
@@ -108,7 +118,6 @@ export default function ProfilePage() {
   
     setUploading(true);
     try {
-      // Because of the interceptor, the token is added automatically!
       await api.post('/api/profile/resume', formData);
       toast.success('Resume uploaded!');
       fetchResumes();
@@ -116,6 +125,10 @@ export default function ProfilePage() {
       toast.error(error.response?.data?.detail || 'Failed to upload resume');
     } finally {
       setUploading(false);
+      // Reset input
+      if (resumeInputRef.current) {
+        resumeInputRef.current.value = ''
+      }
     }
   };
 
@@ -157,6 +170,47 @@ export default function ProfilePage() {
     }
   }
 
+  // Analyze resume without job description (self-analysis)
+  const handleSelfAnalysis = async (resumeId: number) => {
+    const defaultJobDesc = "General professional resume analysis focusing on skills, experience, and qualifications"
+    
+    setAnalyzing(true)
+    try {
+      const response = await api.post('/api/ai/resume-match/stored', {
+        resumeId,
+        jobDescription: defaultJobDesc,
+      })
+      const data = response.data
+      setAnalysis({
+        resumeId,
+        score: data.match_score ?? data.matchScore ?? 0,
+        strengths: data.strengths || [],
+        improvements: data.improvements || [],
+        courses: data.courses || [],
+      })
+      toast.success('AI self-analysis completed!')
+    } catch (error: any) {
+      toast.error(error.response?.data?.detail || 'Failed to analyze resume')
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+
+  // Get score color based on percentage
+  const getScoreColor = (score: number) => {
+    if (score >= 80) return 'text-green-600 bg-green-100'
+    if (score >= 60) return 'text-yellow-600 bg-yellow-100'
+    return 'text-red-600 bg-red-100'
+  }
+
+  // Get score label
+  const getScoreLabel = (score: number) => {
+    if (score >= 80) return 'Excellent'
+    if (score >= 60) return 'Good'
+    if (score >= 40) return 'Needs Work'
+    return 'Needs Improvement'
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
@@ -191,19 +245,28 @@ export default function ProfilePage() {
                   <User className="h-16 w-16 text-muted-foreground" />
                 </div>
               )}
-              <label className="mt-4 cursor-pointer">
+              
+              {/* Fixed Image Upload Button - Now clickable directly */}
+              <div className="mt-4 flex gap-2 flex-wrap justify-center">
                 <input
+                  ref={imageInputRef}
                   type="file"
                   accept="image/*"
                   onChange={handleImageUpload}
                   className="hidden"
                   disabled={uploading}
+                  id="image-upload"
                 />
-                <Button variant="outline" as="span" disabled={uploading}>
+                <Button 
+                  variant="outline" 
+                  disabled={uploading}
+                  onClick={() => document.getElementById('image-upload')?.click()}
+                  className="w-full sm:w-auto min-w-[140px]"
+                >
                   <Upload className="h-4 w-4 mr-2" />
                   {uploading ? 'Uploading...' : 'Upload Image'}
                 </Button>
-              </label>
+              </div>
             </div>
             
             <form onSubmit={handleUpdate} className="space-y-4">
@@ -241,28 +304,36 @@ export default function ProfilePage() {
           <div className="bg-card p-6 rounded-lg shadow space-y-4">
             <h2 className="text-xl font-semibold mb-4">Resumes</h2>
             
-            <label className="mb-4 cursor-pointer block">
+            {/* Fixed Resume Upload Button - Now clickable directly */}
+            <div className="flex gap-2 flex-wrap">
               <input
+                ref={resumeInputRef}
                 type="file"
                 accept=".pdf,.doc,.docx"
                 onChange={handleResumeUpload}
                 className="hidden"
                 disabled={uploading}
+                id="resume-upload"
               />
-              <Button variant="outline" as="span" className="w-full" disabled={uploading}>
+              <Button 
+                variant="outline" 
+                disabled={uploading}
+                onClick={() => document.getElementById('resume-upload')?.click()}
+                className="w-full sm:w-auto min-w-[140px]"
+              >
                 <Upload className="h-4 w-4 mr-2" />
                 {uploading ? 'Uploading...' : 'Upload Resume'}
               </Button>
-            </label>
+            </div>
             
             <div className="space-y-2">
               {resumes.length === 0 ? (
                 <p className="text-muted-foreground text-center py-4">No resumes uploaded</p>
               ) : (
                 resumes.map((resume) => (
-                  <div key={resume.id} className="flex items-center justify-between p-3 border rounded">
+                  <div key={resume.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-3 border rounded gap-2">
                     <div className="flex items-center gap-2">
-                      <FileText className="h-4 w-4" />
+                      <FileText className="h-4 w-4 flex-shrink-0" />
                       <div>
                         <p className="font-medium">{resume.fileName}</p>
                         <p className="text-sm text-muted-foreground">
@@ -270,15 +341,26 @@ export default function ProfilePage() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <Button
                         variant="outline"
                         size="sm"
                         disabled={analyzing}
-                        onClick={() => handleAnalyzeResume(resume.id)}
+                        onClick={() => handleSelfAnalysis(resume.id)}
+                        title="Self-analyze your resume"
                       >
                         <Sparkles className="h-4 w-4 mr-1" />
-                        {analyzing && analysis?.resumeId === resume.id ? 'Analyzing...' : 'AI Match'}
+                        {analyzing && analysis?.resumeId === resume.id ? 'Analyzing...' : 'AI Analyze'}
+                      </Button>
+                      <Button
+                        variant="default"
+                        size="sm"
+                        disabled={analyzing}
+                        onClick={() => handleAnalyzeResume(resume.id)}
+                        title="Match against job description"
+                      >
+                        <Target className="h-4 w-4 mr-1" />
+                        Match Job
                       </Button>
                       <Button
                         variant="destructive"
@@ -293,43 +375,88 @@ export default function ProfilePage() {
               )}
             </div>
 
+{/* Enhanced AI Analysis Display */}
             {analysis && (
-              <div className="mt-4 border rounded-lg p-4 bg-muted/40 space-y-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  <h3 className="font-semibold text-sm">AI Resume Match Score</h3>
-                  <span className="ml-auto text-sm font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
-                    {Math.round(analysis.score)}%
-                  </span>
+              <div className="mt-4 border rounded-lg p-4 bg-muted/40 space-y-4">
+                {/* Score Section */}
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-5 w-5 text-primary" />
+                    <h3 className="font-semibold">AI Analysis Result</h3>
+                  </div>
+                  <div className={`px-3 py-1 rounded-full text-sm font-bold ${getScoreColor(analysis.score)}`}>
+                    {Math.round(analysis.score)}% - {getScoreLabel(analysis.score)}
+                  </div>
                 </div>
+
+                {/* Progress Bar */}
+                <div className="w-full">
+                  <div className="flex justify-between text-xs mb-1">
+                    <span>Match Score</span>
+                    <span>{Math.round(analysis.score)}%</span>
+                  </div>
+                  <div className="w-full bg-gray-200 rounded-full h-2.5">
+                    <div 
+                      className={`h-2.5 rounded-full ${analysis.score >= 80 ? 'bg-green-500' : analysis.score >= 60 ? 'bg-yellow-500' : 'bg-red-500'}`}
+                      style={{ width: `${analysis.score}%` }}
+                    ></div>
+                  </div>
+                </div>
+
+                {/* Strengths */}
                 {analysis.strengths.length > 0 && (
-                  <div>
-                    <p className="text-xs font-medium mb-1">Strengths</p>
-                    <ul className="list-disc list-inside text-xs text-muted-foreground space-y-0.5">
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                      <p className="text-sm font-medium">Your Strengths</p>
+                    </div>
+                    <ul className="space-y-1 ml-6">
                       {analysis.strengths.map((s, i) => (
-                        <li key={i}>{s}</li>
+                        <li key={i} className="text-sm text-muted-foreground flex items-start gap-2">
+                          <TrendingUp className="h-3 w-3 mt-1 text-green-500 flex-shrink-0" />
+                          {s}
+                        </li>
                       ))}
                     </ul>
                   </div>
                 )}
+
+                {/* Areas to Improve */}
                 {analysis.improvements.length > 0 && (
-                  <div>
-                    <p className="text-xs font-medium mb-1">Areas to Improve</p>
-                    <ul className="list-disc list-inside text-xs text-muted-foreground space-y-0.5">
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <XCircle className="h-4 w-4 text-orange-600" />
+                      <p className="text-sm font-medium">Areas to Work On</p>
+                    </div>
+                    <ul className="space-y-1 ml-6">
                       {analysis.improvements.map((s, i) => (
-                        <li key={i}>{s}</li>
+                        <li key={i} className="text-sm text-muted-foreground flex items-start gap-2">
+                          <Target className="h-3 w-3 mt-1 text-orange-500 flex-shrink-0" />
+                          {s}
+                        </li>
                       ))}
                     </ul>
                   </div>
                 )}
+
+                {/* Suggested Skills / Courses */}
                 {analysis.courses.length > 0 && (
-                  <div>
-                    <p className="text-xs font-medium mb-1">Suggested Skills / Courses</p>
-                    <ul className="list-disc list-inside text-xs text-muted-foreground space-y-0.5">
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <BookOpen className="h-4 w-4 text-blue-600" />
+                      <p className="text-sm font-medium">Suggested Skills & Courses</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 ml-6">
                       {analysis.courses.map((s, i) => (
-                        <li key={i}>{s}</li>
+                        <span 
+                          key={i} 
+                          className="px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded-full flex items-center gap-1"
+                        >
+                          <BookOpen className="h-3 w-3" />
+                          {s}
+                        </span>
                       ))}
-                    </ul>
+                    </div>
                   </div>
                 )}
               </div>
